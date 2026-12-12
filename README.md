@@ -1,73 +1,64 @@
-# Booking System
+# Movie & Event Ticket Booking System (Backend)
 
-A RESTful backend application for managing shows, bookings, and seat reservations, with a focus on data integrity, seat availability, and booking lifecycle management.
+A Spring Boot REST API that manages shows, bookings and seat reservations, with temporary seat holds and double-booking prevention.
 
-## Overview
-
-The Booking System manages movie and event shows, customer bookings, and individual seat reservations. It uses a relational database to maintain relationships between shows, bookings, and seats while enforcing essential booking rules.
-
-## Core Entities
-
-### 1. Show
-Stores information about scheduled movie screenings and events.
-- Show date, time, and screen details
-- Movie or event association
-- Seat category pricing
-- Validation to ensure exactly one of `movieId` or `eventId` is provided
-
-### 2. Booking
-Represents a customer's reservation for a particular show.
-- Customer and show references
-- Booking date and time
-- Booking status: `Reserved`, `Confirmed`, or `Cancelled`
-- Total booking amount
-
-### 3. Booking Seat
-Represents individual seats associated with a booking.
-- Seat number and category
-- Individual seat price
-- Associated booking reference
-- Temporary seat hold expiration
+## Tech Stack
+- **Language:** Java
+- **Framework:** Spring Boot, Spring Data JPA (Hibernate)
+- **Database:** PostgreSQL
+- **Build & testing:** Maven, Postman
 
 ## Key Features
+- **REST CRUD APIs** (GET, POST, PUT, PATCH, DELETE) for shows, bookings and seats
+- **10-minute temporary seat holds** while a booking is Reserved
+- **Double-booking prevention:** a seat that is Confirmed, or Reserved with a live hold, is refused with `409 Conflict`
+- **Hold expiry:** a scheduled job (every minute) cancels reservations whose holds have all expired
+- **Validation:** a show must have exactly one of `movieId` or `eventId` (`400 Bad Request`)
+- **Consistent responses:** every endpoint returns a `ResponseBean` (`data`, `errorCode`, `errorDesc`) with proper HTTP status codes
 
-- REST API operations for managing shows, bookings, and seat reservations
-- Support for movie-based and event-based shows
-- Validation of show configurations
-- Temporary seat holds with a 10-minute expiration period
-- Prevention of duplicate active seat reservations
-- Seat availability tracking based on booking status and hold expiration
-- Booking lifecycle management
-- HTTP error handling for invalid requests, missing resources, and booking conflicts
+## Database Schema
+Three PostgreSQL tables (script in [`database/schema.sql`](BookingSystem/database/schema.sql)):
 
-## Business Logic
+| Table | Purpose | Key columns |
+|---|---|---|
+| `show` | A scheduled movie or event session with 3 seat-category prices | `show_id`, `movie_id`, `event_id` |
+| `booking` | A customer's reservation for a show | `booking_id`, `show_id` (FK), `booking_status` |
+| `booking_seat` | One row per reserved seat | `booking_seat_id`, `booking_id` (FK), `hold_expires_at` |
 
-- A show must be associated with exactly one movie or event.
-- A seat cannot be reserved twice for the same show while an existing reservation is active.
-- Reserved seats remain unavailable while their hold is active.
-- Confirmed bookings continue to occupy their seats.
-- Cancelled bookings and expired reservation holds release seat availability.
+`show` 1 → N `booking` 1 → N `booking_seat`
 
-## Database Design
+## API Endpoints
+| Method | Endpoint | Description |
+|---|---|---|
+| POST / GET | `/show`, `/show/{id}` | Create and read shows |
+| PUT / PATCH / DELETE | `/show/{id}` | Replace, update prices, delete |
+| POST / GET | `/booking`, `/booking/{id}` | Create (starts as Reserved) and read bookings |
+| PUT / PATCH / DELETE | `/booking/{id}` | Replace, change status (`Confirmed`, `Cancelled`), delete |
+| POST / GET | `/booking_seat`, `/booking_seat/{id}` | Hold a seat, read seats |
+| PUT / PATCH / DELETE | `/booking_seat/{id}` | Replace, update, delete |
+| GET | `/booking_seat/taken/{showId}` | Seats currently taken for a show |
 
-The system uses three related PostgreSQL tables:
+**Example: hold a seat**
+```json
+POST /booking_seat
+{"bookingId": 1, "seatNumber": "E12", "seatCategory": "Prime_Plus", "seatPrice": 420}
+```
+Returns `201 Created` with a hold time 10 minutes ahead. Sending the same seat for another booking returns `409 Conflict`.
 
-| Table | Purpose |
-|---|---|
-| `show` | Stores show scheduling and pricing information |
-| `booking` | Stores customer booking details and status |
-| `booking_seat` | Stores individual seat reservation details |
+## Run Locally
+1. Clone and open the folder that contains `pom.xml`:
+   ```bash
+   git clone https://github.com/sanjanardhopte/BookingSystem.git
+   cd BookingSystem/BookingSystem
+   ```
+2. Create a PostgreSQL database, run `database/schema.sql`, and set `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` (or edit `src/main/resources/application.properties`).
+3. Start the app (runs on port 9088):
+   ```bash
+   ./mvnw spring-boot:run
+   ```
 
-Foreign-key relationships connect bookings to shows and seat reservations to bookings, reducing data duplication and maintaining referential integrity.
-
-## Technology Stack
-
-- **Backend:** Node.js
-- **Database:** PostgreSQL
-- **Architecture:** RESTful APIs
-- **API Testing:** Postman
-- **Version Control:** Git
-
-## Project Objective
-
-To develop a structured booking backend that manages show schedules, customer reservations, and seat availability while enforcing business rules and maintaining consistent relationships between database entities.
+## Limitations & Future Scope
+- Two simultaneous requests for the same seat could both pass the availability check; row locking or a unique constraint would fix this
+- Booking totals and seat prices are supplied by the client, not calculated by the server
+- No authentication, and login and payment belong to other modules
+- No automated tests yet
